@@ -16,6 +16,14 @@
       "department": "business-operations",
       "kind": "app",
       "sign_in": false
+    },
+    {
+      "name": "Revenue app",
+      "repo": "revenue",
+      "address": "https://team.nccourage.com/revenue/",
+      "department": "finance",
+      "kind": "app",
+      "sign_in": true
     }
   ]
 }
