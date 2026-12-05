@@ -32,6 +32,14 @@
       "department": "business-operations",
       "kind": "app",
       "sign_in": true
+    },
+    {
+      "name": "Match Day HQ",
+      "repo": "match-day-hq",
+      "address": "https://team.nccourage.com/match-day-hq/",
+      "department": "operations",
+      "kind": "app",
+      "sign_in": true
     }
   ]
 }
