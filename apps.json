@@ -24,6 +24,14 @@
       "department": "finance",
       "kind": "app",
       "sign_in": true
+    },
+    {
+      "name": "2027 Plan Portal",
+      "repo": "plan",
+      "address": "https://team.nccourage.com/plan/",
+      "department": "business-operations",
+      "kind": "app",
+      "sign_in": true
     }
   ]
 }

@@ -30,4 +30,4 @@ live. The file is public: no names of people, nothing private.
 
 - 2026-10-09: Created with custom domain team.nccourage.com.
 - 2026-11-22: Added `apps.json` (the Club's app list) and the naming rule; new repos start from `club-app-template`.
-- 2026-12-04: Listed the Revenue app (`revenue`), a staff app behind the Club sign-in.
+- 2026-12-04: Listed the Revenue app (`revenue`) and the 2027 Plan Portal (`plan`), both staff apps behind the Club sign-in.
