@@ -23,7 +23,7 @@ The repo's name is its address, `team.nccourage.com/<name>`. The template's READ
 
 `apps.json` lists every hub, page and app, one entry per repo: `name`, `repo`, `address`, `department`
 (`business-operations`, `marketing`, `operations`, `finance`, `hr`, `technology` or `club`), `kind` (`hub`, `page` or `app`)
-and `sign_in` (`true` when it opens behind the Club sign-in). Add a product's entry through a pull request when it goes
+and `sign_in` (`true` when it opens behind the Club sign-in). An app that lives outside team.nccourage.com and is only linked to (rule H4) also carries `"outside": true`, its own `https://` address and `"sign_in": false`. Add a product's entry through a pull request when it goes
 live. The file is public: no names of people, nothing private.
 
 ## Change log
@@ -32,3 +32,4 @@ live. The file is public: no names of people, nothing private.
 - 2026-11-22: Added `apps.json` (the Club's app list) and the naming rule; new repos start from `club-app-template`.
 - 2026-12-04: Listed the Revenue app (`revenue`) and the 2027 Plan Portal (`plan`), both staff apps behind the Club sign-in.
 - 2026-12-05: Listed Match Day HQ (`match-day-hq`), a staff app behind the Club sign-in, under operations.
+- 2026-12-05: Listed Courage Cam (`courage-cam`) as the first link-out tile (`"outside": true`, its own address, no Club sign-in), under operations; added the `outside` field to the list of fields.

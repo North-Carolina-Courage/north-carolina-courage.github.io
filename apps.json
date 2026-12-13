@@ -40,6 +40,15 @@
       "department": "operations",
       "kind": "app",
       "sign_in": true
+    },
+    {
+      "name": "Courage Cam",
+      "repo": "courage-cam",
+      "address": "https://courage-cam.courage-cam.workers.dev",
+      "department": "operations",
+      "kind": "app",
+      "sign_in": false,
+      "outside": true
     }
   ]
 }
