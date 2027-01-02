@@ -15,13 +15,12 @@ Agentic Society's Slack-Agents alone started 908, mostly repeating checks the ag
 |---|---|---|
 | 1. Test | The agent, before every push: `bash .github/ci-standard/local-gate.sh` | Your machine or sandbox |
 | 2. Review | The agent reads its own full diff before pushing; a change to a deploy, auth, money or workflow path also gets one second-model review (`/code-review` or a reviewer agent) | Your machine |
-| 3. Prove | Paste the gate's last line, `Local-Gate: pass <sha> <time>`, into the pull request body (or the commit message when pushing straight to the default branch). Run the gate after your last commit, so the sha is the head | The pull request |
+| 3. Record | Put the gate's last line, `Local-Gate: pass <sha> <time>`, in the pull request body (or the commit message when pushing straight to the default branch). It is a note for the reader, not proof: anyone can type it, so nothing trusts it | The pull request |
 | 4. Merge and deploy | Merge; the deploy workflow runs on the default branch | GitHub, push to the default branch only |
 | 5. Release check | Every workflow that publishes (deploys a site, a Worker, a portal or a release) runs `bash .github/ci-standard/local-gate.sh --all` as its FIRST step, in the same job, and publishes nothing if it fails. That one run per release tests the combined code going live, however many pull requests, agents or accounts it bundles. (Changed 2026-11-11 at Roman's decision: this replaces a nightly re-run, which tested after the fact and cost minutes every night.) | GitHub, once per release |
 
-- **No workflow starts on `pull_request` (CI010)**, except `ci-standard.yml`, whose job skips itself there. A job skipped by a
-  job-level `if:` costs nothing, finishes at once and counts as a passing required check, so rulesets requiring `ci-standard`
-  never make a merge wait.
+- **No workflow starts on `pull_request` (CI010)**, except `ci-standard.yml`, which checks the workflow files a pull request
+  changes and blocks the merge on a violation. It runs on the small runner, about 20 seconds, $0.002.
 - **What the gate runs:** the CI standard lint on the workflows you changed, then every command in `local_gate` in
   `.github/ci-standard/config.json` (for example `["python3 -m pytest -q", "node --test"]`). Test only what you touch where the
   repository has a change-based selector; the full suite runs for shared core code.
@@ -40,17 +39,18 @@ Agentic Society's Slack-Agents alone started 908, mostly repeating checks the ag
 
 ## Why
 
-GitHub bills every job that starts as at least one whole minute, $0.008 on a private Linux runner (macOS bills 10 times,
-Windows 2 times). A job skipped by a job-level `if:` is free. Measured for the 7 days to 2026-10-23 with
+GitHub bills every job that starts as at least one whole minute: $0.006 on `ubuntu-latest`, **$0.002 on `ubuntu-slim`**, $0.062 on
+macOS (GitHub's price list, read 2027-01-01; before 2026 the Linux price was $0.008). A job skipped by a job-level `if:` is free. Measured for the 7 days to 2026-10-23 with
 `scripts/actions-cost.py`: 9,410 billed minutes, $75.28, a 30-day pace of about $2,250. About 70% was Sunset Grove: one
 job per issue comment (4,142 runs), full QA and mirrors on every push to every branch, one branch pushed 274 times. In the
 estate, `main` was pushed 24 to 97 times per repository and the same check ran on the pull request and again on the merge.
 
 ## How it is enforced
 
-1. **The check `ci-standard`.** `.github/workflows/ci-standard.yml` answers on every pull request, but since 2026-11-11 its job
-   skips itself there (CI010): the same lint runs locally inside `local-gate.sh` before the push. It lints only the workflow
-   files a change touched, so old violations never block unrelated work; they print as warnings.
+1. **The check `ci-standard`.** `.github/workflows/ci-standard.yml` runs on every pull request and **rejects** it when a workflow file
+   it touches breaks a MUST rule. From 2026-11-11 to 2027-01-01 the job skipped itself on pull requests, and GitHub counts a skipped
+   job as passed, so nothing was rejected; Roman asked for rules that reject, and the small runner made the check cost $0.002. It
+   lints only the workflow files a change touched, so old violations never block unrelated work; they print as warnings.
 2. **The name is frozen.** The required check is named `ci-standard`. Renaming the job or the workflow's check blocks every pull
    request in that repository until the ruleset is edited. Do not rename it.
 3. **A pull request cannot weaken its own checker.** The job runs the lint and reads `config.json` from the BASE branch, never
@@ -75,12 +75,13 @@ estate, `main` was pushed 24 to 97 times per repository and the same check ran o
 | CI002 | Every `push` or `pull_request` workflow has a `concurrency:` group. Checks use `cancel-in-progress: true`. Deploys and writers use `false`, which still collapses queued runs to one. A release branch push is never cancelled. | Superseded runs keep billing; a cancelled deploy leaves production half-updated. | Add `concurrency:`; `true` for checks, `false` for deploys. |
 | CI003 | A workflow started by a comment, issue, `workflow_run` or `repository_dispatch` filters every job with a job-level `if:`. | 4,142 runs in 7 days started a runner for every issue comment; a skipped job is free. | Add `if:` naming the event, label or command the job acts on. |
 | CI004 | Every job has `timeout-minutes`, at most 15. More needs an exception. | A hung step bills up to 360 minutes. | Add `timeout-minutes: 10`. |
-| CI005 | `runs-on` is Linux. | macOS bills 10 times, Windows 2 times. | Use `ubuntu-latest` or add an exception. |
+| CI005 | `runs-on` is Linux. | macOS bills 10 times, Windows 2 times. | Use `ubuntu-slim` or add an exception. |
 | CI006 | A matrix has at most 3 legs. | Each leg is a job and bills a whole minute (a 30-leg matrix cost 446 minutes in 11 runs). | Fold legs into one job with steps. |
 | CI007 | A schedule fires no more often than hourly. | An every-10-minute cron is 144 billed minutes a day even when idle. | Use an event trigger, or a Worker that starts the job only when there is work. |
 | CI008 | The same check does not run on `pull_request` and again on the merge push, unless the workflow deploys or writes. | The estate ran every check twice per change. | Drop the `push` trigger. |
 | CI009 | Branch hygiene is declared and wired: `branch_hygiene` in `config.json` names the branch allowlist (it must cover the default and release branches and must not be `*`), a janitor workflow that exists, runs on a `schedule:` and archives under `refs/archive/branches/`, and, when a release branch is declared, a `release_gate` script that exists. A repository that has not declared it yet gets a warning on every pull request; once declared, a change to `config.json` or the janitor must keep it valid. | Sunset Grove reached 490 branches (115 `mirror-request/*`, 149 `claude/*`, 210 `codex/*`) with no protection on `main`. | Add the block and the janitor; see Branch hygiene below. |
-| CI010 | No workflow starts on `pull_request` or `pull_request_target`, except `ci-standard.yml` (which skips itself there). Checks run locally with `local-gate.sh` before the push; GitHub runs them once more only inside a publishing workflow (the release check). | 1,004 pull_request runs in 7 days in the six estate repositories, and 908 in one Agentic Society repository, mostly repeating the agent's own checks (2026-11-11). | Drop the `pull_request` trigger and add the command to `local_gate` in `config.json`. |
+| CI010 | No workflow starts on `pull_request` or `pull_request_target`, except `ci-standard.yml` (this check). Tests run locally with `local-gate.sh` before the push; GitHub runs them once more only inside a publishing workflow (the release check). | 1,004 pull_request runs in 7 days in the six estate repositories, and 908 in one Agentic Society repository, mostly repeating the agent's own checks (2026-11-11). | Drop the `pull_request` trigger and add the command to `local_gate` in `config.json`. |
+| CI011 | Every job runs on `ubuntu-slim`. A job that needs the full runner says why on the same line: `runs-on: ubuntu-latest  # full-runner: <reason>`. | 70% of the minutes measured in December 2026 were small scripts on a runner three times the price. | Write `ubuntu-slim`, or add the reason. Blocks only the change that touches the file, never a release check. See Which runner below. |
 | CI000 | `config.json` is valid: every exception has a rule, a file, a reason and an unexpired `expires` date. | An exception without an end date is a permanent hole. | Fix or renew the exception with a reason. |
 
 ## SHOULD rules (warnings)
@@ -96,6 +97,26 @@ estate, `main` was pushed 24 to 97 times per repository and the same check ran o
 Also expected, not lintable: **test only what you touch** (change-based selection; `NC-Courage` `scripts/qa/gates-for.py` and
 Sunset Grove `scripts/select_tests.py` are the patterns), **look before you build** (search the repo for a tool that exists),
 and **every report to Roman carries a cost line** (Actions runs or minutes triggered, API bursts, model used).
+
+## Which runner (CI011, Roman, 2027-01-01)
+
+`ubuntu-slim` is one CPU and 5 GB of memory at a third of the price. **GitHub stops its jobs at 15 minutes**, and it starts no
+service or job containers. Measured on seven estate jobs on 2027-01-01: jobs that wait on an API or on Drive take the same time; jobs
+that install or compute take two to three times as long, and still cost less.
+
+| Use | For |
+|---|---|
+| `ubuntu-slim` | Everything by default: API calls, Drive mirrors, gates, sweeps, lints, notifications, short test files. A job that only waits belongs here however long it waits, up to 15 minutes |
+| `ubuntu-latest  # full-runner: <reason>` | Site builds, browsers, Docker, big test suites, anything that computes for more than about 5 minutes |
+
+Missing there and present on the full runner: the Python packages `yaml`, `requests` and `pytest` (install them with
+`actions/setup-python` and pip), `psql`, `ruby`, `java`, `yarn`, `pnpm`, `lsof`, `rg`. Present: Python 3.12, Node 24, `gh`, `git`, `jq`, `sudo`.
+**After moving a job, run it once and read the result before you call it done.**
+
+## Before you remove a run
+
+A workflow that starts twice a day is not always a duplicate. On 2027-01-01 the attachment sweep looked like one (a clock start and a
+GitHub schedule); its second run was moving the 57 to 69 files the first had no time for. Read both runs' logs first.
 
 ## Weekly minutes estimate (wg-445, 2026-11-01)
 

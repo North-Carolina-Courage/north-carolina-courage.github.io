@@ -8,12 +8,15 @@ Read `CI-STANDARD.md` at the repository root before you push code or change anyt
 - **Test locally, deploy through git (CI010, 2026-11-11).** Before every push run `bash .github/ci-standard/local-gate.sh`
   (the CI standard lint plus this repository's `local_gate` commands from `.github/ci-standard/config.json`). Never push on a
   red gate. Read your own full diff before pushing; a deploy, auth, money or workflow change also gets one second-model review.
-- **Prove it.** Put the gate's last line, `Local-Gate: pass <sha> <time>`, in the pull request body (or the commit message when
+- **Record it.** Put the gate's last line, `Local-Gate: pass <sha> <time>`, in the pull request body (or the commit message when
   you push straight to the default branch). Run it after your last commit.
 - **Release check.** Every workflow that publishes runs `bash .github/ci-standard/local-gate.sh --all` as its first step and
   publishes nothing on a failure: the combined code is tested once, on GitHub, right before it goes live.
-- **GitHub does not test pull requests.** No workflow starts on `pull_request` except `ci-standard.yml`, whose job skips itself
-  there (free, and it still satisfies the required check). GitHub only runs the release check and the deploy.
+- **GitHub does not test pull requests, but it rejects a bad workflow change.** No workflow starts on `pull_request` except
+  `ci-standard.yml`, which fails the pull request when a workflow file it touches breaks a MUST rule (since 2027-01-01).
+- **Small runner by default (CI011, 2027-01-01).** Write `runs-on: ubuntu-slim`, a third of the price. Only a site build, a browser,
+  Docker or more than about 5 minutes of real computing keeps the full runner, with the reason on the same line:
+  `runs-on: ubuntu-latest  # full-runner: <reason>`. Run a moved job once and read the result before you call it done.
 - Workflow changes go through a pull request. Never `gh pr merge --admin`, and never push a workflow change straight to the
   default branch. The required check is named `ci-standard`; its name is frozen.
 - The rules that matter most: no pull_request runs (CI010); push triggers only on the default or a release branch with a
