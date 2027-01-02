@@ -4,7 +4,7 @@
 """ci-cost-lint.py: check a repository's .github/workflows/*.yml against the CI/CD standard (CI-STANDARD.md).
 
 Roman, 2026-10-23: "our CI/CD process is amateur". GitHub bills every job that starts as at least one whole minute
-($0.008 on a private Linux runner; macOS bills 10 times, Windows 2 times) and a job skipped by a job-level `if:` is free.
+($0.006 on ubuntu-latest, $0.002 on ubuntu-slim; macOS bills 10 times, Windows 2 times) and a job skipped by a job-level `if:` is free.
 Every rule below stops a runner starting for no reason.
 
 MUST RULES (each ID is stable, is named in CI-STANDARD.md, and carries a one-line fix hint):
@@ -16,7 +16,9 @@ MUST RULES (each ID is stable, is named in CI-STANDARD.md, and carries a one-lin
   CI006  matrix size is at most 3
   CI007  schedules fire no more often than hourly
   CI008  no duplicate run of the same check on pull_request and the merge push, unless the workflow deploys or writes
-  CI010  no workflow starts on pull_request except ci-standard.yml (which skips itself there): checks run locally
+  CI011  every job runs on ubuntu-slim (a third of the price). A job that needs the full runner says why on the same line:
+         `runs-on: ubuntu-latest  # full-runner: <reason>`. ubuntu-slim stops a job at 15 minutes and has no service containers
+  CI010  no workflow starts on pull_request except ci-standard.yml (this check): tests run locally
          with .github/ci-standard/local-gate.sh before the push; GitHub only deploys and runs the nightly gate
   CI009  branch hygiene is declared: config names the branch allowlist, a daily janitor workflow that archives under
          refs/archive/branches/, and (with a release branch) the release gate script; all checked offline, no API calls
@@ -70,19 +72,22 @@ MUST_IDS = [
     "CI008",
     "CI009",
     "CI010",
+    "CI011",
 ]
 FIX = {
     "CI001": "limit `push` to the default or release branch and add a `paths:` list; run branch checks on `pull_request` only",
     "CI002": "add a top-level `concurrency:` with a group; checks `cancel-in-progress: true`, deploys and writers `false`",
     "CI003": "add a job-level `if:` that is false for events the job ignores (a skipped job is free)",
     "CI004": "add `timeout-minutes:` of 15 or less to the job (an exception is needed for more)",
-    "CI005": "use `runs-on: ubuntu-latest` (macOS bills 10 times, Windows 2 times) or add an exception with a reason",
+    "CI005": "use `runs-on: ubuntu-slim` (macOS bills 10 times, Windows 2 times) or add an exception with a reason",
     "CI006": "cut the matrix to 3 legs or fewer, or fold the legs into one job with steps; otherwise add an exception",
     "CI007": "schedule no more often than hourly; prefer an event trigger or a Worker that starts the job only when there is work",
     "CI008": "drop the `push` trigger (the pull_request run already checked it) unless the workflow deploys or writes",
     "CI009": "declare `branch_hygiene` in .github/ci-standard/config.json (allowed_branches, janitor_workflow, release_gate) and add "
     "the daily janitor workflow; see CI-STANDARD.md, Branch hygiene",
     "CI010": "drop the pull_request trigger and put the command in `local_gate` in .github/ci-standard/config.json; agents run it with local-gate.sh before pushing, and the nightly gate re-runs it on main",
+    "CI011": "write `runs-on: ubuntu-slim`; if the job builds a site, drives a browser, uses Docker or runs longer than about 5 minutes of real work, "
+    "keep the full runner and say so on that line: `runs-on: ubuntu-latest  # full-runner: <reason>`",
     "CI000": "fix .github/ci-standard/config.json: every exception needs rule, file, reason and a future ISO `expires` date",
     "CI101": "merge the small jobs into one job with several steps (each job bills a whole minute)",
 }
@@ -101,6 +106,7 @@ FILTERED_EVENTS = {
     "label",
     "status",
 }
+FULL_RUNNER = re.compile(r"#\s*full-runner:\s*\S.{9,}")
 PR_EVENTS = {"pull_request", "pull_request_target"}
 WRITER_PATTERN = re.compile(
     r"git\s+push|wrangler\s+(deploy|publish)|\bdeploy|gh\s+(release|pr\s+(merge|create))|drive-writer|upload-pages|"
@@ -667,6 +673,16 @@ def lint_workflow(repo, name, text, cfg):
                 "job `%s` runs on %s: macOS bills 10 times and Windows 2 times the Linux price"
                 % (jname, ", ".join(sorted(set(bad_os)))),
             )
+        # CI011 (Roman, 2027-01-01): 70% of the measured minutes were small scripts on the full runner.
+        if "ubuntu-slim" in runs_on_values(job):
+            try:
+                slim_over = tm is not None and float(str(tm)) > MAX_TIMEOUT
+            except ValueError:
+                slim_over = False
+            if slim_over:
+                add("CI011", "error", "job `%s` asks for %s minutes on ubuntu-slim, which GitHub stops at 15" % (jname, tm))
+            if job.get("services") or job.get("container"):
+                add("CI011", "error", "job `%s` uses a service or job container, which ubuntu-slim cannot start" % jname)
         n = matrix_size(job)
         if n > MAX_MATRIX:
             add(
@@ -675,6 +691,12 @@ def lint_workflow(repo, name, text, cfg):
                 "job `%s` expands to a %d-way matrix (ceiling %d): each leg bills a whole minute"
                 % (jname, n, MAX_MATRIX),
             )
+
+    # CI011: the reason lives on the runs-on line, so it is read from the text (the YAML reader drops comments)
+    for lineno, line in enumerate(text.splitlines(), 1):
+        m = re.match(r"\s*(?:-\s+)?runs-on:\s*[\[\"']*(ubuntu-(?:latest|\d\d\.\d\d)[\w.-]*)[\]\"']*\s*(#.*)?$", line)
+        if m and not FULL_RUNNER.search(m.group(2) or ""):
+            add("CI011", "error", "line %d runs on %s with no reason: ubuntu-slim does the same job at a third of the price" % (lineno, m.group(1)))
 
     # CI007
     on_raw = doc.get("on", doc.get(True))
@@ -943,6 +965,12 @@ def lint_repo(root, cfg, repo=None, config_problems=(), changed=None, proposed=N
     if proposed:
         cfg = renewed(cfg, proposed, findings)
     findings.extend(apply_exceptions(findings, repo, cfg, list(config_problems)))
+    if changed is None:
+        # CI011 is a ratchet: a release check lints every file (local-gate.sh --all), and a job nobody has moved yet must never stop a deploy.
+        # The price rule blocks only the change that touches the file.
+        for f in findings:
+            if f.rule == "CI011":
+                f.existing = True
     if changed is not None:
         touched_cfg = any(p.startswith(".github/ci-standard/") for p in changed)
         # CI009 is a ratchet: a repository that has not declared branch_hygiene sees a warning on every change (so a lint update never

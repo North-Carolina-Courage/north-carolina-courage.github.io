@@ -28,12 +28,10 @@ permissions:
 jobs:
   ci-standard:
     name: ci-standard
-    # CI010 (Roman, 2026-11-11): tests and this lint run locally before the push (local-gate.sh), so on a pull request
-    # this job is SKIPPED. A job skipped by a job-level `if:` costs nothing, finishes at once, and GitHub reports it as
-    # a passing required check, so the ruleset requiring `ci-standard` still lets the merge through with no wait. On a
-    # push to a protected branch that changes a workflow it still runs and opens the P1 issue (the bypass watch).
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
+    # Runs on pull requests again since 2027-01-01 (Roman: work done the wrong way "gets rejected"). It used to skip itself there, and
+    # GitHub counts a skipped job as passed, so nothing was ever rejected. Never add a job-level `if:` that skips pull requests.
+    # Tests still run locally before the push (CI010); this job only reads the workflow files the change touches.
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
       - name: Which files did this change touch
